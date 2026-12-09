@@ -1,0 +1,5 @@
+{
+  "name": "agent-board",
+  "owner": { "name": "zade-afk" },
+  "plugins": [{ "name": "agent-board", "source": "./" }]
+}
