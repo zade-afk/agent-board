@@ -4,7 +4,23 @@ A Claude Code mod that shows what your subagents are doing, beside the chat.
 
 - **Progress bar above the prompt**: the task list's title, a pill with tasks done out of planned (or subagents finished out of started when there is no task list), the percent, and a `×N` button that opens the Agents pane. `✕` hides the bar until the next task list.
 - **Agents pane** (`/agent-board`): cost, tokens and time tiles for the session, then a card for each running and finished subagent with its model, effort, context fill, tokens, estimated cost and time. A subagent waiting on others says so.
-- **A Clawd for each tier**, Claude Code's own mascot dressed for the job:
+- **A Clawd dressed for each job**, Claude Code's own mascot, chosen from the subagent's type and description (the first match wins):
+
+  | Job | Picked for | Clawd | While running |
+  | --- | --- | --- | --- |
+  | fixer | fix, bug, debug, crash, error | hard hat and wrench | turns the wrench, throws sparks |
+  | tester | test, verify, QA | lab goggles and flask | the flask bubbles |
+  | reviewer | review, audit, security | fedora and magnifier | sweeps the magnifier |
+  | reader | research, read, search, explore, summarize; Explore and web-fetch agents | round glasses and a book | turns the page |
+  | designer | design, UI, CSS, layout, logo | beret, palette and brush | dabs the brush |
+  | planner | plan, architect, roadmap; Plan agents | pencil and checklist clipboard | ticks the boxes |
+  | shipper | deploy, ship, release, publish | flight goggles and rocket | the rocket lifts off |
+  | cleaner | clean up, lint, refactor | bandana and broom | sweeps up dust |
+  | analyst | data, analyze, metrics, SQL | glasses and an easel chart | the bars grow |
+  | coder | implement, code, build, feature, API | headphones and a laptop | code types itself in |
+  | writer | write, draft, README, docs, poem | quill and paper | writes lines |
+
+  When no job matches, the model's tier picks the look. The tier also sets the card's colour:
 
   | Tier | Model | Clawd | While running |
   | --- | --- | --- | --- |
