@@ -1,6 +1,6 @@
 {
   "name": "agent-board",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Progress bar above the prompt and an Agents side pane: cost, tokens and time tiles, plus a card per subagent with model, effort, status and progress, each with its own Clawd.",
   "author": { "name": "zade-afk", "url": "https://github.com/zade-afk" },
   "homepage": "https://github.com/zade-afk/agent-board",

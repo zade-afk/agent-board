@@ -315,8 +315,10 @@ const agentSvg = (W: number, a: AgentRow, now: number) => {
   )
 }
 
-const bandSvg = (W: number, name: string, label: string, frac: number, isFinished: boolean, isLive: boolean) => {
-  const color = isFinished ? '#34c27a' : ACCENT
+// `right` is what the band shows at its end: the percent done, or with nothing to
+// count yet, the session's working time.
+const bandSvg = (W: number, name: string, label: string, frac: number, isFinished: boolean, isLive: boolean, right = `${Math.round(frac * 100)}%`) => {
+  const color = isFinished ? '#34c27a' : label === 'Idle' ? '#5c5c5c' : ACCENT
   const shown = clip(name, 28)
   const trackX = Math.min(Math.round(W * 0.35), 40 + Math.round(shown.length * 9.6) + 26)
   const trackW = Math.max(80, W - trackX - 96)
@@ -335,7 +337,7 @@ const bandSvg = (W: number, name: string, label: string, frac: number, isFinishe
       sparkle(trackX + fillW + 6, dotsW, ty, th, isLive) +
       `<rect x="${trackX}" y="${ty}" width="${fillW}" height="${th}" rx="${th / 2}" fill="${color}"/>` +
       `<text x="${trackX + pillW / 2}" y="${ty + th / 2 + 5}" font-size="15" font-weight="600" text-anchor="middle" fill="#ffffff">${esc(label)}</text>` +
-      `<text x="${W - 46}" y="${H / 2 + 6}" font-size="17" text-anchor="end" fill="#9a9a9a">${Math.round(frac * 100)}%</text>` +
+      `<text x="${W - 46}" y="${H / 2 + 6}" font-size="17" text-anchor="end" fill="#9a9a9a">${esc(right)}</text>` +
       crab(W - 34, 14, 1.6),
   )
 }
@@ -367,10 +369,19 @@ async function refresh($: any) {
       parentId: a.parentId ?? '',
     }
   })
+  // The Time tile counts only working time: while a turn runs or an agent runs or
+  // waits on another. A gap longer than a few ticks (a sleep, a reload) adds nothing.
+  const isWorking = isBusy || agents.some(a => !END.includes(a.status) && a.status !== 'idle')
+  const step = prev?.workAt ? now - prev.workAt : 0
+  const workMs = (prev?.workMs ?? 0) + (isWorking && step > 0 && step < 5000 ? step : 0)
+  if (agents.some(a => !was.has(a.id)) && prev) await update($, isHidden, () => false)
   const next: Snapshot = {
     now,
     startedAt: usage.startedAt || startedAt,
     isBusy,
+    isWorking,
+    workMs,
+    workAt: now,
     contextTokens: usage.context.tokens ?? 0,
     usd: usage.cost?.usd ?? 0,
     agents,
@@ -444,12 +455,20 @@ export const register: Register = on => {
     const name = await read($, title)
     const agents = s?.agents ?? []
     const live = agents.filter(a => !isDone(a)).length
-    if (e.props.hasSurvey || hidden || (list.length === 0 && agents.length === 0)) return next(e)
+    // Shown in every session, idle too; drawn from the mod's own state alone, it
+    // asks the model nothing.
+    if (e.props.hasSurvey || hidden) return next(e)
 
     let label: string
     let frac: number
     let finished: boolean
-    if (list.length > 0) {
+    let right: string | undefined
+    if (list.length === 0 && agents.length === 0) {
+      label = s?.isWorking ? 'Working' : 'Idle'
+      frac = 0
+      finished = false
+      right = fmtTime(s?.workMs ?? 0)
+    } else if (list.length > 0) {
       const d = list.filter(x => x.status === 'completed').length
       label = `Tasks ${d}/${list.length}`
       frac = d / list.length
@@ -473,7 +492,7 @@ export const register: Register = on => {
       const width = Math.max(260, Math.min(1600, (e.props.bodyColumns || 100) * 8 - 130))
       return (
         <Box flexDirection="row" alignItems="center" gap={1} borderStyle="round" borderColor={CLAWD} paddingX={1}>
-          <Svg source={bandSvg(width, name, label, frac, finished, live > 0 || !!s?.isBusy)} alt={`${name}: ${label}`} width={width} height={40} />
+          <Svg source={bandSvg(width, name, label, frac, finished, live > 0 || !!s?.isWorking, right)} alt={`${name}: ${label}`} width={width} height={40} />
           {crew}
           {dismiss}
         </Box>
@@ -486,6 +505,7 @@ export const register: Register = on => {
         <Text color={finished ? 'green' : 'magenta'}>● {clip(name, 18)}</Text>
         <Text>{'█'.repeat(f)}{'░'.repeat(bar - f)}</Text>
         <Text bold>{label}</Text>
+        {right !== undefined && <Text dimColor>{right}</Text>}
         {crew}
         {dismiss}
       </Box>
@@ -501,7 +521,7 @@ export const register: Register = on => {
     const running = s.agents.filter(a => !isDone(a)).reverse()
     const finished = s.agents.filter(isDone).reverse()
     const tokens = s.contextTokens + s.agents.reduce((n, a) => n + a.tokens, 0)
-    const ms = s.now - s.startedAt
+    const ms = s.workMs ?? 0
 
     if (e.surface !== 'terminal' && 'Svg' in ui) {
       const { Svg } = ui
