@@ -6,6 +6,8 @@ export type AgentRow = {
   status: string
   model: string
   effort: string
+  /** Asked for ultracode; absent in a snapshot from before 1.2. */
+  ultra?: boolean
   tokens: number
   usd: number
   startTime: number

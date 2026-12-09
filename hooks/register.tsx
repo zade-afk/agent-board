@@ -16,6 +16,11 @@ const END = ['completed', 'failed', 'killed']
 let startedAt = 0
 let isBusy = false
 let stop: { cancel: () => void } | undefined
+// Ultracode: asked for in the prompt that started a turn (its agents) or in an
+// Agent call's own prompt (that agent, by its description).
+const ULTRA = /\bultra-?code\b/i
+let isUltraTurn = false
+const ultraDescs = new Set<string>()
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
@@ -35,13 +40,27 @@ const modelName = (id: string) => {
   const name = (m[1] ?? '').charAt(0).toUpperCase() + (m[1] ?? '').slice(1)
   return `${name} ${m[2]}${m[3] ? '.' + m[3] : ''}`
 }
-// The tier sets a card's colour, and its Clawd's look when no job matches: Opus at xhigh
-// or max is heavy (detective), other Opus careful (engineer), Sonnet medium (racer),
-// Haiku light (astronaut).
-const tierOf = (model: string, effort = ''): [string, string] =>
-  /opus|fable/i.test(model)
-    ? /xhigh|max/i.test(effort) ? ['heavy', '#e8693a'] : ['careful', '#d9a441']
-    : /sonnet/i.test(model) ? ['medium', '#4a90f0'] : /haiku/i.test(model) ? ['light', '#34c27a'] : ['careful', '#d9a441']
+// The effort an agent ran at, as a word and the card's colour: low, medium, high,
+// extra (xhigh), max, or ultracode when the agent was asked for ultracode at any
+// level. With no effort known, the model picks the colour.
+const EFFORT: Record<string, [string, string]> = {
+  low: ['low', '#34c27a'],
+  medium: ['medium', '#4a90f0'],
+  high: ['high', '#d9a441'],
+  xhigh: ['extra', '#e8693a'],
+  max: ['max', '#e5484d'],
+}
+const MODEL_COLOR: [RegExp, string][] = [[/haiku/i, '#34c27a'], [/sonnet/i, '#4a90f0'], [/opus/i, '#d9a441'], [/fable/i, '#b46cff']]
+const effortOf = (a: AgentRow): [string, string] => {
+  if (a.ultra) return ['ultracode', '#c86bff']
+  const e = EFFORT[a.effort]
+  if (e) return e
+  const c = MODEL_COLOR.find(([re]) => re.test(a.model))?.[1] ?? '#9a8cf6'
+  return [a.effort, c]
+}
+// With no job matched, the model picks the look.
+const lookOfModel = (model: string) =>
+  /haiku/i.test(model) ? 'astronaut' : /sonnet/i.test(model) ? 'racer' : /opus/i.test(model) ? 'conductor' : /fable/i.test(model) ? 'wizard' : 'engineer'
 const isDone = (a: AgentRow) => END.includes(a.status)
 const progressOf = (a: AgentRow) => (isDone(a) ? 1 : Math.max(0.04, a.ctxPercent / 100))
 
@@ -80,8 +99,6 @@ const jobOf = (a: AgentRow): [string, string] | undefined => {
   for (const [re, job, look] of JOBS) if (re.test(re.source.startsWith('^') ? type : text)) return [job, look]
   return undefined
 }
-// With no job matched, the tier picks the look.
-const TIER_LOOK: Record<string, string> = { heavy: 'detective', careful: 'engineer', medium: 'racer', light: 'astronaut' }
 const anim = (live: boolean, s: string) => (live ? s : '')
 const spin = (live: boolean, values: string, dur: string) =>
   anim(live, `<animateTransform attributeName="transform" type="rotate" values="${values}" dur="${dur}" repeatCount="indefinite"/>`)
@@ -169,6 +186,19 @@ const PROPS: Record<string, (live: boolean) => string> = {
     `<g><rect x="0.5" y="-1.4" width="15" height="1.4" rx="0.5" fill="#7a4a24"/><rect x="3" y="-5" width="10" height="3.8" rx="1.2" fill="#8b5a2b"/><rect x="3" y="-2.4" width="10" height="1" fill="#4e2f16"/>` +
     [4.5, 7, 9.5, 12, 5.8, 8.3, 10.8].map((dx, i) => `<rect x="${dx}" y="${i < 4 ? -4.4 : -3.4}" width="0.7" height="0.7" fill="#c99a6a"/>`).join('') +
     `</g><g>${live ? '<animateTransform attributeName="transform" type="rotate" values="0 16 5;-14 16 5;0 16 5" dur="1.6s" repeatCount="indefinite"/>' : ''}<line x1="15.5" y1="5" x2="18.2" y2="2.2" stroke="#b9c3cc" stroke-width="0.9"/><circle cx="19.6" cy="0.8" r="2" fill="#bfe3ff" fill-opacity="0.35" stroke="#dfe7ee" stroke-width="0.7"/></g>`,
+  // Conductor (Opus): a black bow tie and a baton that beats, music notes rising.
+  conductor: live =>
+    `<rect x="1.6" y="-1" width="12.8" height="1.1" rx="0.4" fill="#1d1d1d"/><rect x="4" y="-6" width="8" height="5.2" rx="0.4" fill="#262626"/><rect x="4" y="-2.4" width="8" height="1" fill="#d9a441"/>` +
+    `<path d="M6.2 5.2 L8 6 L6.2 6.8 Z M9.8 5.2 L8 6 L9.8 6.8 Z" fill="#1d1d1d"/><circle cx="8" cy="6" r="0.5" fill="#1d1d1d"/>` +
+    `<g>${spin(live, '0 15.6 5;-28 15.6 5;8 15.6 5;0 15.6 5', '1s')}<line x1="15.6" y1="5" x2="21.4" y2="0.6" stroke="#f2f2f2" stroke-width="0.45" stroke-linecap="round"/></g>` +
+    ([[21.8, -1.6, 0], [24, 1.4, 0.7], [19.6, -4.2, 1.4]] as [number, number, number][])
+      .map(([x, y, d]) => `<g opacity="${live ? 0 : 0.85}">${anim(live, `<animate attributeName="opacity" values="0;1;0" dur="2.1s" begin="${d}s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 1.5;0 -1.5" dur="2.1s" begin="${d}s" repeatCount="indefinite"/>`)}<ellipse cx="${x}" cy="${y}" rx="0.75" ry="0.55" fill="#f2c94c" transform="rotate(-20 ${x} ${y})"/><line x1="${x + 0.65}" y1="${y}" x2="${x + 0.65}" y2="${y - 2.2}" stroke="#f2c94c" stroke-width="0.3"/><path d="M${x + 0.65} ${y - 2.2} q1 0.4 1 1.3" fill="none" stroke="#f2c94c" stroke-width="0.3"/></g>`)
+      .join(''),
+  // Wizard (Fable): a tall starry hat and a wand whose star twinkles.
+  wizard: live =>
+    `<path d="M2.4 0.2 Q6 -4 8.6 -10.2 Q10.6 -4 13.8 0.2 Z" fill="#6b4bd8"/><ellipse cx="8" cy="0.2" rx="7.4" ry="1.2" fill="#5a3cc0"/>` +
+    [[6.8, -3.2], [9.6, -5.8], [10.6, -2]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="0.45" fill="#ffe27a">${blink(live, '1.4s', `${i * 0.45}s`, '1;0.25;1')}</circle>`).join('') +
+    `<g>${spin(live, '0 15.6 5;-16 15.6 5;0 15.6 5', '1.6s')}<line x1="15.6" y1="5" x2="20" y2="0.8" stroke="#3a2a1a" stroke-width="0.6" stroke-linecap="round"/><g transform="translate(20.5 0.3)"><g>${anim(live, '<animateTransform attributeName="transform" type="scale" values="1;1.5;1" dur="0.9s" repeatCount="indefinite"/>')}<path d="M0 -1.3 L0.35 -0.35 L1.3 0 L0.35 0.35 L0 1.3 L-0.35 0.35 L-1.3 0 L-0.35 -0.35 Z" fill="#ffe27a"/></g></g></g>`,
   // Engineer: a yellow hard hat and a wrench that turns.
   engineer: live => HARD_HAT + `<g>${spin(live, '0 16 5;-35 16 5;0 16 5', '1.2s')}${WRENCH}</g>`,
   // Racer: a red cap with a brim, waving a checkered flag.
@@ -232,11 +262,11 @@ const headerSvg = (W: number, name: string, usd: number, tokens: number, ms: num
 }
 
 // A card is two lines, each kept to the room it has: the task (left of the status
-// mark), then its job, tier, model and effort with its stats at the right; the
+// mark), then its job, model and effort with its stats at the right; the
 // progress bar under them. Widths are estimated from a character's average advance.
 const CARD_H = 66
 const agentSvg = (W: number, a: AgentRow, now: number) => {
-  const [tier, color] = tierOf(a.model, a.effort)
+  const [effort, color] = effortOf(a)
   const done = isDone(a)
   const waiting = a.status === 'waiting' || a.status === 'idle'
   const barX = 70
@@ -253,27 +283,30 @@ const agentSvg = (W: number, a: AgentRow, now: number) => {
   const titleRoom = room - (waiting && !done ? 80 : 26)
   const title = clip(a.desc || a.type, Math.max(6, Math.floor(titleRoom / 9.4)))
   const job = jobOf(a)
-  const head = job ? job[0] : tier
-  // The stats sit at the line's right end, shortened first (no ctx, then no
-  // "tokens") so the job and model keep at least 22 characters on its left.
+  // The job, the model in full and the effort keep the line's left; the stats at its
+  // right end give way to them, shortening (no ctx, then no "tokens", then cost and
+  // time alone) or going. Only where even that leaves too little does the job go.
+  const model = modelName(a.model)
+  const left = (j: boolean) => `${j && job ? job[0] + ' ' : ''}${model}${effort ? ' · ' + effort : ''}`
   const time = end - a.startTime > 0 ? fmtTime(end - a.startTime) : '—'
   const tries = [
     `ctx ${a.ctxPercent}% · ${fmtTokens(a.tokens)} tokens · ${fmtCost(a.usd)} · ${time}`,
     `${fmtTokens(a.tokens)} tokens · ${fmtCost(a.usd)} · ${time}`,
     `${fmtTokens(a.tokens)} · ${fmtCost(a.usd)} · ${time}`,
     `${fmtCost(a.usd)} · ${time}`,
+    time,
   ]
-  const stats = tries.find(t => room - t.length * 6.2 - 14 >= 22 * 6.7) ?? tries[tries.length - 1] ?? ''
-  const leftRoom = room - stats.length * 6.2 - 14
-  const rest = clip(
-    `${job ? tier + ' · ' : ''}${modelName(a.model)}${a.effort ? ' · ' + a.effort : ''}`,
-    Math.max(3, Math.floor(leftRoom / 6.7) - head.length - 1),
-  )
-  const sub = `<tspan fill="${color}">${esc(head)}</tspan> <tspan fill="#a8a8a8">${esc(rest)}</tspan>`
+  const fits = (t: string, l: string) => room - (t ? t.length * 6.2 + 14 : 0) >= l.length * 6.9
+  const showJob = !!job && room >= left(true).length * 6.9
+  const stats = tries.find(t => fits(t, left(showJob))) ?? ''
+  const sub =
+    (showJob && job ? `<tspan fill="${color}">${esc(job[0])}</tspan> ` : '') +
+    `<tspan fill="#d6d6d6">${esc(model)}</tspan>` +
+    (effort ? `<tspan fill="#8a8a8a"> · </tspan><tspan fill="${color}">${esc(effort)}</tspan>` : '')
   return svgWrap(
     W,
     CARD_H,
-    `${crab(8, 26, 2.4, job ? job[1] : TIER_LOOK[tier], !done)}` +
+    `${crab(8, 26, 2.4, job ? job[1] : lookOfModel(a.model), !done)}` +
       `<text x="${barX}" y="22" font-size="16" font-weight="700" fill="#f2f2f2">${esc(title)}</text>` +
       `<text x="${barX}" y="42" font-size="13">${sub}</text>` +
       `<text x="${W - 12}" y="42" font-size="12" text-anchor="end" fill="#9a9a9a">${esc(stats)}</text>${status}` +
@@ -320,8 +353,10 @@ async function refresh($: any) {
       type: a.type,
       desc: String(a.description || a.label || a.type).replace(/\s+/g, ' ').slice(0, 80),
       status: a.status,
-      model: a.model ?? '',
-      effort: a.effort === undefined ? '' : String(a.effort),
+      model: a.model ?? a.lastRequest?.model ?? '',
+      // Its own effort, else what its last request carried (the session's).
+      effort: String(a.effort ?? a.lastRequest?.effort ?? ''),
+      ultra: !!old?.ultra || ultraDescs.has(String(a.description)) || (!old && isUltraTurn),
       tokens: a.tokenCount ?? 0,
       usd: a.cost?.usd ?? 0,
       startTime: a.startTime,
@@ -364,11 +399,13 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     isBusy = true
+    isUltraTurn = ULTRA.test(e.text ?? '')
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
     isBusy = false
+    isUltraTurn = false
     await refresh($)
     return next(e)
   })
@@ -377,6 +414,9 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const input: any = (e as any).input ?? (e as any).tool_input
     const toSteps = (xs: any[]): Step[] => xs.map(t => ({ content: String(t.content), status: t.status }))
+    if (e.tool === 'Agent' && ULTRA.test(`${input?.prompt ?? ''} ${input?.description ?? ''}`)) {
+      ultraDescs.add(String(input?.description ?? ''))
+    }
     if (e.tool === 'TodoWrite' && Array.isArray(input?.todos)) {
       await update($, steps, () => toSteps(input.todos))
       await update($, isHidden, () => false)
@@ -486,7 +526,7 @@ export const register: Register = on => {
           {isDone(a) ? '✔' : a.status === 'waiting' ? '⏳' : '▶'} {a.desc}
         </Text>
         <Text dimColor wrap="truncate-end">
-          {'  '}{jobOf(a) ? `${jobOf(a)?.[0]} · ` : ''}{tierOf(a.model, a.effort)[0]} {modelName(a.model)}{a.effort ? ` · ${a.effort}` : ''} · ctx {a.ctxPercent}% · {fmtTokens(a.tokens)} {fmtCost(a.usd)} {fmtTime((isDone(a) ? a.endTime || s.now : s.now) - a.startTime)}
+          {'  '}{jobOf(a) ? `${jobOf(a)?.[0]} ` : ''}{modelName(a.model)}{effortOf(a)[0] ? ` · ${effortOf(a)[0]}` : ''} · ctx {a.ctxPercent}% · {fmtTokens(a.tokens)} {fmtCost(a.usd)} {fmtTime((isDone(a) ? a.endTime || s.now : s.now) - a.startTime)}
         </Text>
       </Box>
     )

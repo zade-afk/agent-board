@@ -20,14 +20,16 @@ A Claude Code mod that shows what your subagents are doing, beside the chat.
   | coder | implement, code, build, feature, API | headphones and a laptop | code types itself in |
   | writer | write, draft, README, docs, poem | quill and paper | writes lines |
 
-  When no job matches, the model's tier picks the look. The tier also sets the card's colour:
+  When no job matches, the model picks the look:
 
-  | Tier | Model | Clawd | While running |
-  | --- | --- | --- | --- |
-  | heavy | Opus at xhigh or max effort | detective, fedora and magnifier | sweeps the magnifier |
-  | careful | other Opus | engineer, hard hat and wrench | turns the wrench |
-  | medium | Sonnet | racer, red cap and checkered flag | waves the flag |
-  | light | Haiku | astronaut, glass helmet | floats, antenna blinks |
+  | Model | Clawd | While running |
+  | --- | --- | --- |
+  | Haiku | astronaut, glass helmet | floats, antenna blinks |
+  | Sonnet | racer, red cap and checkered flag | waves the flag |
+  | Opus | conductor, top hat, bow tie and baton | beats time, music notes rise |
+  | Fable | wizard, starry hat and wand | the stars and wand twinkle |
+
+- **Effort on every card**, in its own colour: low, medium, high, extra (xhigh), max, or **ultracode** when "ultracode" was in the prompt that started the turn or in the Agent call's own prompt. The model's name is always shown in full; the stats give way first on a narrow pane.
 
 The desktop app draws the cards and bar as pictures; a terminal gets the same content as text.
 
