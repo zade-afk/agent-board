@@ -231,10 +231,10 @@ const headerSvg = (W: number, name: string, usd: number, tokens: number, ms: num
   )
 }
 
-// A card is three lines, each kept to the room it has: the task (left of the status
-// mark), its job, tier, model and effort, then its stats; the progress bar under them.
-// Widths are estimated from a character's average advance at each size.
-const CARD_H = 76
+// A card is two lines, each kept to the room it has: the task (left of the status
+// mark), then its job, tier, model and effort with its stats at the right; the
+// progress bar under them. Widths are estimated from a character's average advance.
+const CARD_H = 66
 const agentSvg = (W: number, a: AgentRow, now: number) => {
   const [tier, color] = tierOf(a.model, a.effort)
   const done = isDone(a)
@@ -254,23 +254,30 @@ const agentSvg = (W: number, a: AgentRow, now: number) => {
   const title = clip(a.desc || a.type, Math.max(6, Math.floor(titleRoom / 9.4)))
   const job = jobOf(a)
   const head = job ? job[0] : tier
+  // The stats sit at the line's right end, shortened first (no ctx, then no
+  // "tokens") so the job and model keep at least 22 characters on its left.
+  const time = end - a.startTime > 0 ? fmtTime(end - a.startTime) : '—'
+  const tries = [
+    `ctx ${a.ctxPercent}% · ${fmtTokens(a.tokens)} tokens · ${fmtCost(a.usd)} · ${time}`,
+    `${fmtTokens(a.tokens)} tokens · ${fmtCost(a.usd)} · ${time}`,
+    `${fmtTokens(a.tokens)} · ${fmtCost(a.usd)} · ${time}`,
+    `${fmtCost(a.usd)} · ${time}`,
+  ]
+  const stats = tries.find(t => room - t.length * 6.2 - 14 >= 22 * 6.7) ?? tries[tries.length - 1] ?? ''
+  const leftRoom = room - stats.length * 6.2 - 14
   const rest = clip(
     `${job ? tier + ' · ' : ''}${modelName(a.model)}${a.effort ? ' · ' + a.effort : ''}`,
-    Math.max(4, Math.floor(room / 7.1) - head.length - 1),
+    Math.max(3, Math.floor(leftRoom / 6.7) - head.length - 1),
   )
   const sub = `<tspan fill="${color}">${esc(head)}</tspan> <tspan fill="#a8a8a8">${esc(rest)}</tspan>`
-  const stats = clip(
-    `ctx ${a.ctxPercent}% · ${fmtTokens(a.tokens)} tokens · ${fmtCost(a.usd)} · ${end - a.startTime > 0 ? fmtTime(end - a.startTime) : '—'}`,
-    Math.max(6, Math.floor(room / 6.6)),
-  )
   return svgWrap(
     W,
     CARD_H,
-    `${crab(8, 28, 2.4, job ? job[1] : TIER_LOOK[tier], !done)}` +
-      `<text x="${barX}" y="21" font-size="16" font-weight="700" fill="#f2f2f2">${esc(title)}</text>` +
-      `<text x="${barX}" y="40" font-size="13">${sub}</text>` +
-      `<text x="${barX}" y="57" font-size="12" fill="#9a9a9a">${esc(stats)}</text>${status}` +
-      `<rect x="${barX}" y="64" width="${room}" height="4" rx="2" fill="#303030"/><rect x="${barX}" y="64" width="${fill}" height="4" rx="2" fill="${color}"/>` +
+    `${crab(8, 26, 2.4, job ? job[1] : TIER_LOOK[tier], !done)}` +
+      `<text x="${barX}" y="22" font-size="16" font-weight="700" fill="#f2f2f2">${esc(title)}</text>` +
+      `<text x="${barX}" y="42" font-size="13">${sub}</text>` +
+      `<text x="${W - 12}" y="42" font-size="12" text-anchor="end" fill="#9a9a9a">${esc(stats)}</text>${status}` +
+      `<rect x="${barX}" y="52" width="${room}" height="4" rx="2" fill="#303030"/><rect x="${barX}" y="52" width="${fill}" height="4" rx="2" fill="${color}"/>` +
       `<line x1="0" y1="${CARD_H - 0.5}" x2="${W}" y2="${CARD_H - 0.5}" stroke="#2a2a2a"/>`,
   )
 }
