@@ -315,36 +315,61 @@ const agentSvg = (W: number, a: AgentRow, now: number) => {
   )
 }
 
-// `right` is what the band shows at its end: the percent done, or with nothing to
-// count yet, the session's working time.
-const bandSvg = (W: number, name: string, label: string, frac: number, isFinished: boolean, isLive: boolean, right = `${Math.round(frac * 100)}%`) => {
+// The band above the prompt, 28 px tall. `right` is what it shows at its end: the
+// percent done, or with nothing to count, the working time. `look` dresses the Clawd
+// at its end (the main chat's model). `isSweeping` is work with no count to show:
+// a glow runs along the track behind the pill, and the track's dots twinkle.
+const BAND_H = 28
+const bandSvg = (
+  W: number,
+  name: string,
+  label: string,
+  frac: number,
+  isFinished: boolean,
+  isLive: boolean,
+  right = `${Math.round(frac * 100)}%`,
+  look = '',
+  isSweeping = false,
+) => {
   const color = isFinished ? '#34c27a' : label === 'Idle' ? '#5c5c5c' : ACCENT
   const shown = clip(name, 28)
-  const trackX = Math.min(Math.round(W * 0.35), 40 + Math.round(shown.length * 9.6) + 26)
-  const trackW = Math.max(80, W - trackX - 96)
-  const H = 40
-  const ty = 6
-  const th = 28
-  const pillW = Math.min(trackW, 32 + Math.round(label.length * 7.6))
+  const H = BAND_H
+  const ty = 4
+  const th = 20
+  const trackX = Math.min(Math.round(W * 0.35), 24 + Math.round(shown.length * 7.6) + 18)
+  const trackW = Math.max(80, W - trackX - 108)
+  const pillW = Math.min(trackW, 26 + Math.round(label.length * 6.4))
   const fillW = Math.max(pillW, Math.round(trackW * Math.min(1, frac)))
   const dotsW = Math.max(0, Math.min(trackW - fillW - 8, Math.round(trackW * 0.55) - fillW))
+  const sweepW = Math.round(trackW * 0.28)
+  const sweep = isSweeping
+    ? `<clipPath id="ab-track"><rect x="${trackX}" y="${ty}" width="${trackW}" height="${th}" rx="${th / 2}"/></clipPath>` +
+      `<linearGradient id="ab-glow"><stop offset="0" stop-color="${color}" stop-opacity="0"/><stop offset="0.5" stop-color="${color}" stop-opacity="0.55"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient>` +
+      `<g clip-path="url(#ab-track)"><rect x="${trackX - sweepW}" y="${ty}" width="${sweepW}" height="${th}" fill="url(#ab-glow)"><animate attributeName="x" values="${trackX - sweepW};${trackX + trackW}" dur="1.8s" repeatCount="indefinite"/></rect></g>`
+    : ''
   return svgWrap(
     W,
     H,
-    `<circle cx="10" cy="${H / 2}" r="6" fill="${color}"/>` +
-      `<text x="28" y="${H / 2 + 6}" font-size="18" font-weight="700" fill="#f2f2f2">${esc(shown)}</text>` +
+    `<circle cx="8" cy="${H / 2}" r="4.5" fill="${color}">${isLive ? '<animate attributeName="opacity" values="1;0.35;1" dur="1.4s" repeatCount="indefinite"/>' : ''}</circle>` +
+      `<text x="20" y="${H / 2 + 5}" font-size="14" font-weight="700" fill="#f2f2f2">${esc(shown)}</text>` +
       `<rect x="${trackX}" y="${ty}" width="${trackW}" height="${th}" rx="${th / 2}" fill="#2a2a2a"/>` +
-      sparkle(trackX + fillW + 6, dotsW, ty, th, isLive) +
+      sparkle(trackX + fillW + 6, isSweeping ? trackW - fillW - 12 : dotsW, ty, th, isLive) +
+      sweep +
       `<rect x="${trackX}" y="${ty}" width="${fillW}" height="${th}" rx="${th / 2}" fill="${color}"/>` +
-      `<text x="${trackX + pillW / 2}" y="${ty + th / 2 + 5}" font-size="15" font-weight="600" text-anchor="middle" fill="#ffffff">${esc(label)}</text>` +
-      `<text x="${W - 46}" y="${H / 2 + 6}" font-size="17" text-anchor="end" fill="#9a9a9a">${esc(right)}</text>` +
-      crab(W - 34, 14, 1.6),
+      `<text x="${trackX + pillW / 2}" y="${ty + th / 2 + 4}" font-size="12" font-weight="600" text-anchor="middle" fill="#ffffff">${esc(label)}</text>` +
+      `<text x="${W - 52}" y="${H / 2 + 5}" font-size="13" text-anchor="end" fill="#9a9a9a">${esc(right)}</text>` +
+      crab(W - 45, 13.5, 1.3, look, isLive),
   )
 }
 
 async function refresh($: any) {
   const now = await $.clock.now()
-  const [list, usage, prev] = await Promise.all([$.agent.list(), $.session.usage(), read($, snap)])
+  const [list, usage, prev, mainModel] = await Promise.all([
+    $.agent.list(),
+    $.session.usage(),
+    read($, snap),
+    $.session.model().catch(() => ''),
+  ])
   const was = new Map<string, AgentRow>((prev?.agents ?? []).map((a: AgentRow) => [a.id, a]))
   const agents: AgentRow[] = list.map((a: any) => {
     const old = was.get(a.id)
@@ -380,6 +405,7 @@ async function refresh($: any) {
     startedAt: usage.startedAt || startedAt,
     isBusy,
     isWorking,
+    mainModel: String(mainModel ?? ''),
     workMs,
     workAt: now,
     contextTokens: usage.context.tokens ?? 0,
@@ -492,7 +518,12 @@ export const register: Register = on => {
       const width = Math.max(260, Math.min(1600, (e.props.bodyColumns || 100) * 8 - 130))
       return (
         <Box flexDirection="row" alignItems="center" gap={1} borderStyle="round" borderColor={CLAWD} paddingX={1}>
-          <Svg source={bandSvg(width, name, label, frac, finished, live > 0 || !!s?.isWorking, right)} alt={`${name}: ${label}`} width={width} height={40} />
+          <Svg
+            source={bandSvg(width, name, label, frac, finished, live > 0 || !!s?.isWorking, right, lookOfModel(s?.mainModel ?? ''), !!s?.isWorking && !finished)}
+            alt={`${name}: ${label}`}
+            width={width}
+            height={BAND_H}
+          />
           {crew}
           {dismiss}
         </Box>

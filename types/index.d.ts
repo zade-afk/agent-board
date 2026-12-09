@@ -21,6 +21,8 @@ export type Snapshot = {
   isBusy: boolean
   /** A turn or an agent was working at this snapshot; absent before 1.3. */
   isWorking?: boolean
+  /** The main chat's model, as `/model` shows it; absent before 1.4. */
+  mainModel?: string
   /** Working time so far, the Time tile; absent before 1.3. */
   workMs?: number
   /** When `workMs` was last counted. */

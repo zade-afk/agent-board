@@ -2,7 +2,7 @@
 
 A Claude Code mod that shows what your subagents are doing, beside the chat.
 
-- **Progress bar above the prompt**: the task list's title, a pill with tasks done out of planned (or subagents finished out of started when there is no task list), the percent, and a `×N` button that opens the Agents pane. The bar stays in every session, showing Idle or Working and the working time when there is nothing to count. `✕` hides it until the next task list or subagent.
+- **Progress bar above the prompt**: the task list's title, a pill with tasks done out of planned (or subagents finished out of started when there is no task list), the percent, and a `×N` button that opens the Agents pane. The bar stays in every session, showing Idle or Working and the working time when there is nothing to count; while Claude works a glow runs along the track. Its Clawd wears the main chat model's look (Haiku astronaut, Sonnet racer, Opus conductor, Fable wizard). `✕` hides it until the next task list or subagent.
 - **Agents pane** (`/agent-board`): cost, tokens and time tiles for the session (time counts only while Claude or a subagent is working), then a card for each running and finished subagent with its model, effort, context fill, tokens, estimated cost and time. A subagent waiting on others says so.
 - **A Clawd dressed for each job**, Claude Code's own mascot, chosen from the subagent's type and description (the first match wins):
 
