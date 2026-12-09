@@ -231,28 +231,47 @@ const headerSvg = (W: number, name: string, usd: number, tokens: number, ms: num
   )
 }
 
+// A card is three lines, each kept to the room it has: the task (left of the status
+// mark), its job, tier, model and effort, then its stats; the progress bar under them.
+// Widths are estimated from a character's average advance at each size.
+const CARD_H = 76
 const agentSvg = (W: number, a: AgentRow, now: number) => {
   const [tier, color] = tierOf(a.model, a.effort)
   const done = isDone(a)
   const waiting = a.status === 'waiting' || a.status === 'idle'
   const barX = 70
-  const barW = W - barX - 12
-  const fill = Math.round(barW * progressOf(a))
+  const room = W - barX - 12
+  const fill = Math.round(room * progressOf(a))
   const end = done ? a.endTime || now : now
   const status = done
     ? a.status === 'completed'
-      ? `<text x="${W - 12}" y="22" font-size="17" text-anchor="end" fill="#34c27a">✓</text>`
-      : `<text x="${W - 12}" y="22" font-size="15" text-anchor="end" fill="#e5534b">✖</text>`
+      ? `<text x="${W - 12}" y="21" font-size="17" text-anchor="end" fill="#34c27a">✓</text>`
+      : `<text x="${W - 12}" y="21" font-size="15" text-anchor="end" fill="#e5534b">✖</text>`
     : waiting
-      ? `<text x="${W - 12}" y="21" font-size="12" text-anchor="end" fill="#d9a441">⏳ waiting</text>`
-      : `<circle cx="${W - 18}" cy="16" r="4" fill="${color}"><animate attributeName="opacity" values="1;0.25;1" dur="1.4s" repeatCount="indefinite"/></circle>`
+      ? `<text x="${W - 12}" y="20" font-size="12" text-anchor="end" fill="#d9a441">⏳ waiting</text>`
+      : `<circle cx="${W - 18}" cy="15" r="4" fill="${color}"><animate attributeName="opacity" values="1;0.25;1" dur="1.4s" repeatCount="indefinite"/></circle>`
+  const titleRoom = room - (waiting && !done ? 80 : 26)
+  const title = clip(a.desc || a.type, Math.max(6, Math.floor(titleRoom / 9.4)))
   const job = jobOf(a)
-  const sub = `<tspan fill="${color}">${job ? job[0] : tier}</tspan> <tspan fill="#a8a8a8">${job ? tier + ' · ' : ''}${esc(modelName(a.model))}${a.effort ? ' · ' + esc(a.effort) : ''}</tspan>`
-  const stats = `ctx ${a.ctxPercent}% · ${fmtTokens(a.tokens)} ${fmtCost(a.usd)} ${fmtTime(end - a.startTime)}`
+  const head = job ? job[0] : tier
+  const rest = clip(
+    `${job ? tier + ' · ' : ''}${modelName(a.model)}${a.effort ? ' · ' + a.effort : ''}`,
+    Math.max(4, Math.floor(room / 7.1) - head.length - 1),
+  )
+  const sub = `<tspan fill="${color}">${esc(head)}</tspan> <tspan fill="#a8a8a8">${esc(rest)}</tspan>`
+  const stats = clip(
+    `ctx ${a.ctxPercent}% · ${fmtTokens(a.tokens)} tokens · ${fmtCost(a.usd)} · ${end - a.startTime > 0 ? fmtTime(end - a.startTime) : '—'}`,
+    Math.max(6, Math.floor(room / 6.6)),
+  )
   return svgWrap(
     W,
-    66,
-    `${crab(8, 26, 2.4, job ? job[1] : TIER_LOOK[tier], !done)}<text x="${barX}" y="22" font-size="16" font-weight="700" fill="#f2f2f2">${esc(clip(a.desc || a.type, Math.max(12, Math.floor(W / 11))))}</text><text x="${barX}" y="42" font-size="13">${sub}</text><text x="${W - 12}" y="42" font-size="12" text-anchor="end" fill="#9a9a9a">${esc(stats)}</text>${status}<rect x="${barX}" y="52" width="${barW}" height="4" rx="2" fill="#303030"/><rect x="${barX}" y="52" width="${fill}" height="4" rx="2" fill="${color}"/><line x1="0" y1="65.5" x2="${W}" y2="65.5" stroke="#2a2a2a"/>`,
+    CARD_H,
+    `${crab(8, 28, 2.4, job ? job[1] : TIER_LOOK[tier], !done)}` +
+      `<text x="${barX}" y="21" font-size="16" font-weight="700" fill="#f2f2f2">${esc(title)}</text>` +
+      `<text x="${barX}" y="40" font-size="13">${sub}</text>` +
+      `<text x="${barX}" y="57" font-size="12" fill="#9a9a9a">${esc(stats)}</text>${status}` +
+      `<rect x="${barX}" y="64" width="${room}" height="4" rx="2" fill="#303030"/><rect x="${barX}" y="64" width="${fill}" height="4" rx="2" fill="${color}"/>` +
+      `<line x1="0" y1="${CARD_H - 0.5}" x2="${W}" y2="${CARD_H - 0.5}" stroke="#2a2a2a"/>`,
   )
 }
 
@@ -299,7 +318,9 @@ async function refresh($: any) {
       tokens: a.tokenCount ?? 0,
       usd: a.cost?.usd ?? 0,
       startTime: a.startTime,
-      endTime: ended ? (old && old.endTime ? old.endTime : now) : 0,
+      // An agent first seen already ended (one from before a resume or a reload)
+      // ended about when it last asked the model, not now.
+      endTime: ended ? (old?.endTime ? old.endTime : old ? now : (a.lastRequest?.at ?? a.startTime)) : 0,
       ctxPercent: win > 0 ? Math.min(100, Math.round(((a.tokenCount ?? 0) / win) * 100)) : 0,
       parentId: a.parentId ?? '',
     }
@@ -439,7 +460,7 @@ export const register: Register = on => {
       const { Svg } = ui
       const W = Math.max(240, Math.min(900, (e.props.bodyColumns || 40) * 8 - 8))
       const card = (a: AgentRow) => (
-        <Svg key={a.id} source={agentSvg(W, a, s.now)} alt={`${a.desc}: ${modelName(a.model)}, ${a.status}`} width={W} height={66} />
+        <Svg key={a.id} source={agentSvg(W, a, s.now)} alt={`${a.desc}: ${modelName(a.model)}, ${a.status}`} width={W} height={CARD_H} />
       )
       return (
         <Box flexDirection="column" gap={1}>
