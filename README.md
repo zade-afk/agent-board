@@ -31,6 +31,8 @@ A Claude Code mod that shows what your subagents are doing, beside the chat.
 
 - **Effort on every card**, in its own colour: low, medium, high, extra (xhigh), max, or **ultracode** when "ultracode" was in the prompt that started the turn or in the Agent call's own prompt. The model's name is always shown in full; the stats give way first on a narrow pane.
 
+See every look animated, with example cards, in [preview/clawds.html](preview/clawds.html) ([open it in a browser](https://htmlpreview.github.io/?https://github.com/zade-afk/agent-board/blob/main/preview/clawds.html)).
+
 The desktop app draws the cards and bar as pictures; a terminal gets the same content as text.
 
 Cost is an estimate from Claude Code's own `/cost` figures, not a bill. The mod uses no model tokens: it adds nothing to the prompt and gives the model no tools.
