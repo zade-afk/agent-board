@@ -20,6 +20,8 @@ let stop: { cancel: () => void } | undefined
 // Agent call's own prompt (that agent, by its description).
 const ULTRA = /\bultra-?code\b/i
 let isUltraTurn = false
+// The main chat's effort, as its last step asked (`turn.step` without an agentId).
+let mainEffort = ''
 const ultraDescs = new Set<string>()
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -315,10 +317,42 @@ const agentSvg = (W: number, a: AgentRow, now: number) => {
   )
 }
 
+// The orchestrator: the main chat, which hands work to the subagents. Its Clawd
+// wears its model's look; its line shows the model and effort, then the task
+// list's count, its own tokens, cost and working time; its bar the tasks done.
+const orchSvg = (W: number, o: { title: string; model: string; effort: string; done: number; total: number; tokens: number; usd: number; ms: number; isWorking: boolean }) => {
+  const [word, color] = effortOf({ model: o.model, effort: o.effort, ultra: o.effort === 'ultracode' } as AgentRow)
+  const barX = 70
+  const room = W - barX - 12
+  const fill = Math.round(room * (o.total ? o.done / o.total : o.isWorking ? 0.04 : 0))
+  const status = o.isWorking
+    ? `<circle cx="${W - 18}" cy="15" r="4" fill="${color}"><animate attributeName="opacity" values="1;0.25;1" dur="1.4s" repeatCount="indefinite"/></circle>`
+    : `<text x="${W - 12}" y="20" font-size="12" text-anchor="end" fill="#8a8a8a">idle</text>`
+  const model = modelName(o.model)
+  const left = `${model}${word ? ' · ' + word : ''}`
+  const tasks = o.total ? `Tasks ${o.done}/${o.total} · ` : ''
+  const tries = [
+    `${tasks}${fmtTokens(o.tokens)} tokens · ${fmtCost(o.usd)} · ${fmtTime(o.ms)}`,
+    `${tasks}${fmtTokens(o.tokens)} · ${fmtCost(o.usd)} · ${fmtTime(o.ms)}`,
+    `${tasks}${fmtCost(o.usd)} · ${fmtTime(o.ms)}`,
+    fmtTime(o.ms),
+  ]
+  const stats = tries.find(t => room - t.length * 6.2 - 14 >= left.length * 6.9) ?? ''
+  const sub = `<tspan fill="#d6d6d6">${esc(model)}</tspan>` + (word ? `<tspan fill="#8a8a8a"> · </tspan><tspan fill="${color}">${esc(word)}</tspan>` : '')
+  return svgWrap(
+    W,
+    CARD_H,
+    crab(8, 26, 2.4, lookOfModel(o.model), o.isWorking) +
+      `<text x="${barX}" y="22" font-size="16" font-weight="700" fill="#f2f2f2">${esc(clip(o.title, Math.max(6, Math.floor((room - 30) / 9.4))))}</text>` +
+      `<text x="${barX}" y="42" font-size="13">${sub}</text>` +
+      `<text x="${W - 12}" y="42" font-size="12" text-anchor="end" fill="#9a9a9a">${esc(stats)}</text>${status}` +
+      `<rect x="${barX}" y="52" width="${room}" height="4" rx="2" fill="#303030"/><rect x="${barX}" y="52" width="${fill}" height="4" rx="2" fill="${color}"/>`,
+  )
+}
+
 // The band above the prompt, 28 px tall. `right` is what it shows at its end: the
-// percent done, or with nothing to count, the working time. `look` dresses the Clawd
-// at its end (the main chat's model). `isSweeping` is work with no count to show:
-// a glow runs along the track behind the pill, and the track's dots twinkle.
+// percent done, or with nothing to count, the working time. `isSweeping` is work
+// going on: a glow runs along the track behind the pill, and the track's dots twinkle.
 const BAND_H = 28
 const bandSvg = (
   W: number,
@@ -328,7 +362,6 @@ const bandSvg = (
   isFinished: boolean,
   isLive: boolean,
   right = `${Math.round(frac * 100)}%`,
-  look = '',
   isSweeping = false,
 ) => {
   const color = isFinished ? '#34c27a' : label === 'Idle' ? '#5c5c5c' : ACCENT
@@ -337,7 +370,7 @@ const bandSvg = (
   const ty = 4
   const th = 20
   const trackX = Math.min(Math.round(W * 0.35), 24 + Math.round(shown.length * 7.6) + 18)
-  const trackW = Math.max(80, W - trackX - 108)
+  const trackW = Math.max(80, W - trackX - 64)
   const pillW = Math.min(trackW, 26 + Math.round(label.length * 6.4))
   const fillW = Math.max(pillW, Math.round(trackW * Math.min(1, frac)))
   const dotsW = Math.max(0, Math.min(trackW - fillW - 8, Math.round(trackW * 0.55) - fillW))
@@ -357,8 +390,7 @@ const bandSvg = (
       sweep +
       `<rect x="${trackX}" y="${ty}" width="${fillW}" height="${th}" rx="${th / 2}" fill="${color}"/>` +
       `<text x="${trackX + pillW / 2}" y="${ty + th / 2 + 4}" font-size="12" font-weight="600" text-anchor="middle" fill="#ffffff">${esc(label)}</text>` +
-      `<text x="${W - 52}" y="${H / 2 + 5}" font-size="13" text-anchor="end" fill="#9a9a9a">${esc(right)}</text>` +
-      crab(W - 45, 13.5, 1.3, look, isLive),
+      `<text x="${W - 6}" y="${H / 2 + 5}" font-size="13" text-anchor="end" fill="#9a9a9a">${esc(right)}</text>`,
   )
 }
 
@@ -406,6 +438,8 @@ async function refresh($: any) {
     isBusy,
     isWorking,
     mainModel: String(mainModel ?? ''),
+    mainEffort: mainEffort || prev?.mainEffort || '',
+    mainUltra: isUltraTurn || (!!prev?.mainUltra && isBusy),
     workMs,
     workAt: now,
     contextTokens: usage.context.tokens ?? 0,
@@ -445,6 +479,12 @@ export const register: Register = on => {
     isUltraTurn = false
     await refresh($)
     return next(e)
+  })
+
+  // Notes the main chat's effort from each of its steps, and passes the step on unchanged.
+  on('turn.step', async function* ($, e, next) {
+    if (!e.agentId && e.effort !== undefined) mainEffort = String(e.effort)
+    return yield* next(e)
   })
 
   // Task progress: TodoWrite, or the app's update_plan tool.
@@ -519,7 +559,7 @@ export const register: Register = on => {
       return (
         <Box flexDirection="row" alignItems="center" gap={1} borderStyle="round" borderColor={CLAWD} paddingX={1}>
           <Svg
-            source={bandSvg(width, name, label, frac, finished, live > 0 || !!s?.isWorking, right, lookOfModel(s?.mainModel ?? ''), !!s?.isWorking && !finished)}
+            source={bandSvg(width, name, label, frac, finished, live > 0 || !!s?.isWorking, right, !!s?.isWorking && !finished)}
             alt={`${name}: ${label}`}
             width={width}
             height={BAND_H}
@@ -553,6 +593,20 @@ export const register: Register = on => {
     const finished = s.agents.filter(isDone).reverse()
     const tokens = s.contextTokens + s.agents.reduce((n, a) => n + a.tokens, 0)
     const ms = s.workMs ?? 0
+    // The orchestrator's own share: the session's figures less its subagents'.
+    const list = await read($, steps)
+    const orch = {
+      title: name,
+      model: s.mainModel ?? '',
+      effort: s.mainEffort ?? '',
+      done: list.filter(x => x.status === 'completed').length,
+      total: list.length,
+      tokens: s.contextTokens,
+      usd: Math.max(0, s.usd - s.agents.reduce((n, a) => n + a.usd, 0)),
+      ms,
+      isWorking: s.isBusy,
+    }
+    const orchEffort = s.mainUltra ? 'ultracode' : effortOf({ model: orch.model, effort: orch.effort } as AgentRow)[0]
 
     if (e.surface !== 'terminal' && 'Svg' in ui) {
       const { Svg } = ui
@@ -563,7 +617,15 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column" gap={1}>
           <Svg source={headerSvg(W, name, s.usd, tokens, ms)} alt={`${name}: ${fmtCost(s.usd)}, ${fmtTokens(tokens)} tokens, ${fmtTime(ms)}`} width={W} height={104} />
-          {s.agents.length === 0 && <Text dimColor>No agents yet.</Text>}
+          <Text bold>Orchestrator</Text>
+          <Svg
+            source={orchSvg(W, { ...orch, effort: s.mainUltra ? 'ultracode' : orch.effort })}
+            alt={`Orchestrator: ${modelName(orch.model)}${orchEffort ? ', ' + orchEffort : ''}, ${orch.isWorking ? 'working' : 'idle'}`}
+            width={W}
+            height={CARD_H}
+          />
+          {s.agents.length === 0 && <Text dimColor>No subagents yet.</Text>}
+          {s.agents.length > 0 && <Text bold>Subagents</Text>}
           {running.length > 0 && <Text dimColor>Running · {running.length}</Text>}
           {running.map(card)}
           {finished.length > 0 && <Text dimColor>Finished · {finished.length}</Text>}
@@ -585,6 +647,11 @@ export const register: Register = on => {
       <Box flexDirection="column">
         <Text bold>{name}</Text>
         <Text dimColor>{fmtCost(s.usd)} · {fmtTokens(tokens)} tokens · {fmtTime(ms)}</Text>
+        <Text bold>Orchestrator</Text>
+        <Text dimColor wrap="truncate-end">
+          {'  '}{orch.isWorking ? '▶' : '·'} {modelName(orch.model)}{orchEffort ? ` · ${orchEffort}` : ''}{orch.total ? ` · Tasks ${orch.done}/${orch.total}` : ''} · {fmtTokens(orch.tokens)} {fmtCost(orch.usd)}
+        </Text>
+        {s.agents.length > 0 && <Text bold>Subagents</Text>}
         {running.length > 0 && <Text dimColor>Running · {running.length}</Text>}
         {running.map(row)}
         {finished.length > 0 && <Text dimColor>Finished · {finished.length}</Text>}

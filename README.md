@@ -2,8 +2,10 @@
 
 A Claude Code mod that shows what your subagents are doing, beside the chat.
 
-- **Progress bar above the prompt**: the task list's title, a pill with tasks done out of planned (or subagents finished out of started when there is no task list), the percent, and a `×N` button that opens the Agents pane. The bar stays in every session, showing Idle or Working and the working time when there is nothing to count; while Claude works a glow runs along the track. Its Clawd wears the main chat model's look (Haiku astronaut, Sonnet racer, Opus conductor, Fable wizard). `✕` hides it until the next task list or subagent.
-- **Agents pane** (`/agent-board`): cost, tokens and time tiles for the session (time counts only while Claude or a subagent is working), then a card for each running and finished subagent with its model, effort, context fill, tokens, estimated cost and time. A subagent waiting on others says so.
+- **Progress bar above the prompt**: the task list's title, a pill with tasks done out of planned (or subagents finished out of started when there is no task list), the percent, and a `×N` button that opens the Agents pane. The bar stays in every session, showing Idle or Working and the working time when there is nothing to count; while Claude works a glow runs along the track. `✕` hides it until the next task list or subagent.
+- **Agents pane** (`/agent-board`): cost, tokens and time tiles for the session (time counts only while Claude or a subagent is working), then two sections:
+  - **Orchestrator**: the main chat, which hands work to the subagents. Its Clawd wears its model's look, and its card shows the model and effort, the task list's progress, its own tokens and cost, and whether it is working or idle.
+  - **Subagents** (shown once there are any): a card for each running and finished subagent with its model, effort, context fill, tokens, estimated cost and time. A subagent waiting on others says so.
 - **A Clawd dressed for each job**, Claude Code's own mascot, chosen from the subagent's type and description (the first match wins):
 
   | Job | Picked for | Clawd | While running |
@@ -20,7 +22,7 @@ A Claude Code mod that shows what your subagents are doing, beside the chat.
   | coder | implement, code, build, feature, API | headphones and a laptop | code types itself in |
   | writer | write, draft, README, docs, poem | quill and paper | writes lines |
 
-  When no job matches, the model picks the look:
+  When no job matches, the model picks the look. The Orchestrator's Clawd always wears its model's:
 
   | Model | Clawd | While running |
   | --- | --- | --- |
@@ -31,7 +33,7 @@ A Claude Code mod that shows what your subagents are doing, beside the chat.
 
 - **Effort on every card**, in its own colour: low, medium, high, extra (xhigh), max, or **ultracode** when "ultracode" was in the prompt that started the turn or in the Agent call's own prompt. The model's name is always shown in full; the stats give way first on a narrow pane.
 
-See every look animated, with example cards, in [preview/clawds.html](preview/clawds.html) ([open it in a browser](https://htmlpreview.github.io/?https://github.com/zade-afk/agent-board/blob/main/preview/clawds.html)).
+See every look animated, with example cards, in [preview/clawds.html](preview/clawds.html) ([open it in a browser](https://htmlpreview.github.io/?https://github.com/zade-afk/agent-board/blob/main/preview/clawds.html)), and the pane's Orchestrator and Subagents sections with the bar in [preview/pane.html](preview/pane.html) ([open it in a browser](https://htmlpreview.github.io/?https://github.com/zade-afk/agent-board/blob/main/preview/pane.html)).
 
 The desktop app draws the cards and bar as pictures; a terminal gets the same content as text.
 

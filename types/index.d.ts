@@ -23,6 +23,10 @@ export type Snapshot = {
   isWorking?: boolean
   /** The main chat's model, as `/model` shows it; absent before 1.4. */
   mainModel?: string
+  /** The main chat's effort, from its last step; absent before 1.5. */
+  mainEffort?: string
+  /** The main chat's turn asked for ultracode; absent before 1.5. */
+  mainUltra?: boolean
   /** Working time so far, the Time tile; absent before 1.3. */
   workMs?: number
   /** When `workMs` was last counted. */
